@@ -126,12 +126,15 @@ and renders a Desktop pane over the same report the tools return.
 
 ## Limits and footprint
 
-- **The synchronous rerun touches a private name.** Verification only means
-  something if the job has actually run, so `repair.py` and `demo.py` set core's
-  `gateway.session_context._SESSION_ASYNC_DELIVERY` contextvar for the duration of
-  the call, then reset it. That module is **not part of the published plugin API**
-  and can be renamed or changed on any Hermes release; if it disappears the rerun
-  fails loudly with the ImportError instead of reporting a fix it never verified.
+- **The synchronous rerun reaches into a private name.** Verification only means
+  something if the job has actually run, so `repair.py` and `demo.py` call core's own
+  inline executor, `tools.cronjob_tools._execute_job_now` — the same function
+  `cronjob` uses when the background pool is unavailable. On cores younger than Hermes
+  1.0, where every manual run is dispatched to the background, the older
+  `gateway.session_context._SESSION_ASYNC_DELIVERY` contextvar is used as a fallback.
+  These names are **not part of the published plugin API** — either can be renamed or
+  changed on any Hermes release; if both disappear the rerun fails loudly with the
+  ImportError instead of reporting a fix it never verified.
 - **The demo writes two things and removes both.** A no-agent cron job and an
   executable script (mode 0755) under `$HERMES_HOME/scripts` are created, run, then
   deleted. If Hermes stops partway through, the job and the script stay behind and

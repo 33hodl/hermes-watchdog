@@ -3,6 +3,17 @@
 Everything here was found by running the plugin on a real Desktop client, not by
 reading the code. Each fix is one behaviour that made a click look like a no-op.
 
+## Unreleased
+
+- **A repair is verified again on Hermes 1.0.** Hermes 1.0 dispatches *every* manual
+  `cronjob run` to the background and no longer reads
+  `gateway.session_context._SESSION_ASYNC_DELIVERY`, so the rerun came back as
+  "rerun requested" and the incident stayed open: the cycle reported `failed` although
+  the job would have run. `repair._cron_api` and `demo._run_sync` now call core's own
+  inline executor `_execute_job_now` first — the function `cronjob` itself uses when the
+  background pool is unavailable — and keep the contextvar as a fallback for older
+  cores. Covered by `tests/test_repair_inline.py`.
+
 ## Unreleased (docs)
 
 - `docs/ui-page.png` shows the 0.10.1 page. No code change.

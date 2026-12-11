@@ -64,7 +64,31 @@ def _cron_api(action: str, **kwargs: Any) -> Dict[str, Any]:
 
 
 def _run_sync(job_id: str) -> Dict[str, Any]:
-    """Run the job inside this call, so the demo can verify what actually happened."""
+    """Run the job inside this call, so the demo can verify what actually happened.
+
+    Hermes 1.0 dispatches *every* manual ``cronjob run`` to the background and no longer
+    reads ``gateway.session_context._SESSION_ASYNC_DELIVERY``, so the contextvar is kept
+    only as a fallback for older cores. The primary path is core's own inline executor —
+    the same function ``cronjob`` uses when the background pool is unavailable.
+    """
+    try:
+        from cron import jobs as cron_jobs
+        from tools.cronjob_tools import _execute_job_now
+
+        job = cron_jobs.get_job(job_id)
+        if job:
+            result = _execute_job_now(job)
+            return {
+                "success": bool(result.get("success")),
+                "error": result.get("error"),
+                "job": {
+                    "job_id": job_id,
+                    "executed": bool(result.get("claimed")),
+                    "execution_success": bool(result.get("success")),
+                },
+            }
+    except Exception:  # noqa: BLE001 - older cores, fall back to the tool path
+        pass
     token = None
     try:
         from gateway.session_context import _SESSION_ASYNC_DELIVERY
