@@ -46,6 +46,17 @@ def main() -> int:
 
         from hermes_watchdog import ledger, repair  # noqa: PLC0415
 
+        def run_now(job_id: str) -> dict:
+            """Hermes 1.0 dispatches every manual ``cronjob run`` to the background, so the
+            first (failing) run is fired through core's inline executor instead — otherwise
+            the claim is still held when the repair cycle asks to rerun the same job."""
+            from tools.cronjob_tools import _execute_job_now
+
+            job = jobs.get_job(job_id)
+            assert job is not None
+            res = _execute_job_now(job)
+            return {"job": {"last_status": "error" if not res.get("success") else "ok"}}
+
         job = jobs.create_job(
             name="proof-digest",
             schedule="0 9 * * *",
@@ -55,7 +66,7 @@ def main() -> int:
         )
         job_id = job.get("job_id") or job["id"]
 
-        first = json.loads(cronjob(action="run", job_id=job_id))
+        first = run_now(job_id)
         print("run 1  last_status:", first.get("job", {}).get("last_status"))
 
         flag.write_text("ok")  # the upstream is healthy again

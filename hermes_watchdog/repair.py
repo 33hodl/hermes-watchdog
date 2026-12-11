@@ -27,17 +27,44 @@ MAX_CYCLE_SECONDS = 120.0       # whole-cycle wall clock budget
 def _cron_api(action: str, job_id: str, synchronous: bool = False) -> Dict[str, Any]:
     """Hermes's own cron tool — same path the CLI's ``hermes cron run`` uses.
 
-    ``synchronous`` forces the run to finish inside this call instead of being
-    dispatched to a daemon thread. Verification is only worth anything if the job
-    actually ran, so a repair rerun asks for the synchronous path (the same
-    stateless-channel trick ``hermes cron run`` uses, see #86721).
+    ``synchronous`` forces the run to finish inside this call. Hermes 1.0 prefers
+    background dispatch for *every* manual run and no longer reads the legacy
+    ``gateway.session_context._SESSION_ASYNC_DELIVERY`` contextvar, so that trick is
+    kept only as a fallback: the primary path calls core's own inline executor
+    (``_execute_job_now``) directly — the same function ``cronjob`` itself uses when
+    the background pool is unavailable. Verification is only worth anything if the
+    job actually ran.
     """
     from tools.cronjob_tools import cronjob
     token = None
     try:
         if synchronous:
-            from gateway.session_context import _SESSION_ASYNC_DELIVERY
-            token = _SESSION_ASYNC_DELIVERY.set(False)
+            # Primary: core's inline executor (claim + run + record on this thread).
+            try:
+                from cron import jobs as cron_jobs
+                from tools.cronjob_tools import _execute_job_now
+
+                job = cron_jobs.get_job(job_id)
+                if job:
+                    res = _execute_job_now(job)
+                    return {
+                        "success": bool(res.get("success")),
+                        "error": res.get("error"),
+                        "job": {
+                            "job_id": job_id,
+                            "executed": bool(res.get("claimed")),
+                            "execution_success": bool(res.get("success")),
+                        },
+                    }
+            except Exception as exc:  # noqa: BLE001 - fall through to the tool path
+                log.debug("watchdog: inline rerun unavailable (%s); using tool path", exc)
+            # Fallback for older cores: the stateless-channel contextvar.
+            try:
+                from gateway.session_context import _SESSION_ASYNC_DELIVERY
+
+                token = _SESSION_ASYNC_DELIVERY.set(False)
+            except Exception:  # noqa: BLE001 - absent on newer cores
+                token = None
         return json.loads(cronjob(action=action, job_id=job_id))
     except Exception as exc:  # noqa: BLE001
         return {"success": False, "error": f"{type(exc).__name__}: {exc}"}
